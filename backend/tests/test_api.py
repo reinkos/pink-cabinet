@@ -54,7 +54,8 @@ def test_registration(setup):
         assert user.password_hash.startswith("$argon2id$")
         assert user.password_hash != DATA["password"]
         assert verify_password(user.password_hash, DATA["password"])
-        assert user.clearance == "internal"
+        assert user.clearance == "public"
+        assert response.json()["clearance"] == "public"
 
 
 def test_duplicate_login(setup):
@@ -85,14 +86,17 @@ def test_denied_access(setup):
     assert response.status_code == 403
     assert "hidden" not in response.text
     listing = client.get("/api/resources", headers=headers).json()
-    assert [r["classification"] for r in listing] == ["public", "internal"]
+    assert [r["classification"] for r in listing] == ["public"]
+    assert client.get("/api/resources/3", headers=headers).status_code == 403
     assert all(r["allowed"] for r in listing)
     assert all("content" not in r for r in listing)
 
 
 def test_requires_authentication(setup):
     client, _ = setup
-    assert client.get("/api/resources").status_code == 401
+    assert client.get("/api/me").status_code == 401
+    assert client.patch("/api/me", json={"display_name": "Guest"}).status_code == 401
+    assert client.post("/api/me/password", json={"old_password": "Old12345!", "new_password": "New12345!"}).status_code == 401
 
 
 def test_cannot_self_assign_clearance(setup):
@@ -206,3 +210,23 @@ def test_confidential_registry_is_filtered_and_contains_no_hash(setup):
     set_clearance(engine,"secret")
     registry=client.get("/api/resources/4",headers=headers).json()["registry"]
     assert "secretuser" not in {row["login"] for row in registry}
+
+
+def test_guest_can_read_public_only(setup):
+    client, _ = setup
+    response = client.get("/api/resources")
+    assert response.status_code == 200
+    assert [r["classification"] for r in response.json()] == ["public"]
+    assert client.get("/api/resources/1").json()["content"] == "available"
+    for resource_id in (2, 3, 4):
+        response = client.get(f"/api/resources/{resource_id}")
+        assert response.status_code == 403
+        assert "content" not in response.json()
+        assert "registry" not in response.json()
+
+
+def test_invalid_bearer_not_treated_as_guest(setup):
+    client, _ = setup
+    for header in ("Bearer fake-token", "Basic invalid"):
+        response = client.get("/api/resources", headers={"Authorization": header})
+        assert response.status_code == 401

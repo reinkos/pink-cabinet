@@ -6,6 +6,7 @@ from app.models import User
 from app.security import hasher, validate_password
 
 ACCOUNTS = (
+    ("agent_rose", "Агент Роза", "internal"),
     ("agent_fuchsia", "Агент Фуксия", "confidential"),
     ("agent_diamond", "Агент Бриллиант", "secret"),
 )

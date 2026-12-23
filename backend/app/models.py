@@ -16,7 +16,7 @@ class User(Base):
     display_name: Mapped[str | None] = mapped_column(String(48), nullable=True)
     avatar: Mapped[str | None] = mapped_column(Text, nullable=True)
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    clearance: Mapped[str] = mapped_column(String(16), default="internal", server_default="internal")
+    clearance: Mapped[str] = mapped_column(String(16), default="public", server_default="public")
 
 
 class Resource(Base):

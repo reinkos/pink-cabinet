@@ -67,7 +67,7 @@ function Auth({path,go,onLogin,initialNotice}) {
     try {
       if (register) {
         const reply=await api('/register',{data:form});
-        setNotice({ok:true,text:'201 — '+reply.message+'. Теперь можно войти.'});
+        setNotice({ok:true,text:'201 — '+reply.message+'. Допуск: '+reply.clearance+'. Теперь можно войти.'});
         setForm(v=>({...v,password:''}));
       } else {
         const reply=await api('/login',{data:form});
@@ -106,7 +106,7 @@ function Library({token,user,go}) {
   const [data,setData]=useState(null),[error,setError]=useState(null);
   useEffect(()=>{let active=true;api('/resources',{token}).then(v=>active&&setData(v)).catch(e=>active&&setError(e));return()=>{active=false;};},[token]);
   return <main className="dashboard">
-    <div className="overview"><div><p className="eyebrow">Твоя библиотека</p><h1>Информация</h1><p className="muted">Материалы, доступные твоему аккаунту.</p></div><Level level={user.clearance}/></div>
+    <div className="overview"><div><p className="eyebrow">Твоя библиотека</p><h1>Информация</h1><p className="muted">{user?'Материалы, доступные твоему аккаунту.':'Открытые материалы доступны без регистрации.'}</p></div>{user?<Level level={user.clearance}/>:<span className="level-badge public">Гость · public</span>}</div>
     {error && <Notice notice={{ok:false,text:error.message}}/>}
     {!data && !error && <p role="status">Загрузка…</p>}
     {data && <div className="material-grid">{data.map(resource=>
@@ -208,7 +208,7 @@ function App() {
   }
   function logout(){sessionStorage.removeItem('pink_token');setToken(null);setUser(null);setLoading(false);go('/');}
   function passwordChanged(message){logout();setLoginNotice({ok:true,text:message});go('/login');}
-  const protectedPage=path==='/information'||path.startsWith('/information/')||path==='/profile';
+  const protectedPage=path==='/profile';
   const docId=path.match(/^\/information\/(\d+)$/)?.[1];
   let page;
   if(loading) page=<main className="dashboard"><p role="status">Загрузка…</p></main>;

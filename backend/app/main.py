@@ -127,7 +127,7 @@ def register(data: Registration, db: DB):
     if db.scalar(select(User.id).where(User.login == data.login)) is not None:
         log_event(logging.ERROR, "duplicate_login", login=data.login)
         raise HTTPException(409, "Логин уже занят")
-    user = User(login=data.login, password_hash=hasher.hash(data.password.get_secret_value()), clearance="internal")
+    user = User(login=data.login, password_hash=hasher.hash(data.password.get_secret_value()), clearance="public")
     db.add(user)
     try:
         db.commit()
@@ -149,10 +149,24 @@ def login(data: Credentials, db: DB):
     return {"access_token": issue_token(user.id, user.token_version), "token_type": "bearer"}
 
 
-def current_user(db: DB, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
-    identity = token_identity(credentials.credentials) if credentials else None
+def optional_user(request: Request, db: DB, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> User | None:
+    # Anonymous access is allowed only when no auth header was sent.
+    if credentials is None:
+        if request.headers.get("Authorization") is not None:
+            raise HTTPException(401, "Недействительная авторизация")
+        return None
+    identity = token_identity(credentials.credentials)
     user = db.get(User, identity[0]) if identity else None
     if user is None or user.token_version != identity[1]:
+        raise HTTPException(401, "Войдите в систему")
+    return user
+
+
+OptionalUser = Annotated[User | None, Depends(optional_user)]
+
+
+def current_user(user: OptionalUser) -> User:
+    if user is None:
         raise HTTPException(401, "Войдите в систему")
     return user
 
@@ -195,20 +209,22 @@ def update_password(data: PasswordChange, user: CurrentUser, db: DB):
 
 
 @app.get("/api/resources")
-def get_resources(db: DB, user: CurrentUser):
+def get_resources(db: DB, user: OptionalUser):
+    clearance = user.clearance if user else "public"
     resources = db.scalars(select(Resource).order_by(Resource.id)).all()
     return [{"id": r.id, "title": r.title, "classification": r.classification,
-             "allowed": True} for r in resources if can_read(user.clearance, r.classification)]
+             "allowed": True} for r in resources if can_read(clearance, r.classification)]
 
 
 @app.get("/api/resources/{resource_id}")
-def get_resource(resource_id: int, db: DB, user: CurrentUser):
+def get_resource(resource_id: int, db: DB, user: OptionalUser):
     resource = db.get(Resource, resource_id)
     if resource is None:
         raise HTTPException(404, "Ресурс не найден")
-    allowed = can_read(user.clearance, resource.classification)
+    clearance = user.clearance if user else "public"
+    allowed = can_read(clearance, resource.classification)
     log_event(logging.INFO if allowed else logging.ERROR, "access_allowed" if allowed else "access_denied",
-              user_id=user.id, resource_id=resource.id)
+              user_id=user.id if user else None, resource_id=resource.id)
     if not allowed:
         raise HTTPException(403, "Доступ запрещён: недостаточный уровень допуска")
     response = {"id": resource.id, "title": resource.title,
